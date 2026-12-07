@@ -74,6 +74,7 @@ export const baseApi = createApi({
     'Portal',
     'AvailabilityRequest',
     'Notification',
+    'SecurityQuestions',
   ],
   endpoints: () => ({}),
 })

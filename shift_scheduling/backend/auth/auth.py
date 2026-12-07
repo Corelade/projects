@@ -10,12 +10,13 @@ from fastapi import Depends, HTTPException, status
 from structs.auth_struct import TokenData
 import os
 import jwt
-# import hashlib
+import hashlib
 # import secrets
 
 SECRET_KEY = os.getenv("JWT_SECRET")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 30
+RESET_TOKEN_EXPIRE_MINUTES = 10
 
 password_hash = PasswordHash.recommended()
 
@@ -75,6 +76,43 @@ def get_current_user(token: Annotated[str, Depends(oauth2_scheme)], db: SessionD
     return user
 
 UserQuery = Annotated[User, Depends(get_current_user)]
+
+
+def password_fingerprint(user: User) -> str:
+    "Changes whenever the password does, so a reset token stops working once used"
+    return hashlib.sha256(user.password.encode()).hexdigest()[:16]
+
+
+def create_reset_token(user: User, question_id: int) -> str:
+    """
+    Ties a forgot-password attempt to one user and the one security question they
+    were shown. It carries "reset" instead of "user" or "staff", so neither
+    user_from_token nor staff_from_token will accept it as a sign-in token.
+    """
+    return create_access_token(
+        {
+            "reset": user.id,
+            "question": question_id,
+            "fp": password_fingerprint(user),
+        },
+        timedelta(minutes=RESET_TOKEN_EXPIRE_MINUTES),
+    )
+
+
+def user_from_reset_token(token: str, db) -> tuple[User, int] | None:
+    "(user, security question id) a reset token is for, or None if invalid, expired or used"
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+    except InvalidTokenError:
+        return None
+    user_id = payload.get("reset")
+    question_id = payload.get("question")
+    if not isinstance(user_id, int) or not isinstance(question_id, int):
+        return None
+    user = db.get(User, user_id)
+    if user is None or payload.get("fp") != password_fingerprint(user):
+        return None
+    return user, question_id
 
 
 # Invite links: disabled while staff emails are placeholders (see api.py).

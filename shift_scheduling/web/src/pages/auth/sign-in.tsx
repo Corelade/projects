@@ -95,6 +95,13 @@ export default function SignInPage() {
           )}
         </Field>
 
+        <Link
+          to="/forgot-password"
+          className="focus-ring -mt-1 self-end rounded-sm text-small font-medium text-brand-700"
+        >
+          Forgot password?
+        </Link>
+
         <Button type="submit" variant="primary" loading={isLoading} fullWidth>
           Sign in
         </Button>

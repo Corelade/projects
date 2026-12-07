@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router'
 
 import AskAiPanel from '@/components/ask-ai/ask-ai-panel'
 import ToastStack from '@/components/toast/toast'
+import ForgotPasswordPage from '@/pages/auth/forgot-password'
 import SignInPage from '@/pages/auth/sign-in'
 import SignUpPage from '@/pages/auth/sign-up'
 import DepartmentsPage from '@/pages/departments/departments'
@@ -21,7 +22,7 @@ import { useAppDispatch, useAppSelector } from '@/store'
 import { setAskAiOpen } from '@/store/slices/ui-slice'
 
 /** Routes outside the app shell, where AskAI has no sidebar entry to open it. */
-const NO_ASK_AI = ['/', '/sign-in', '/sign-up']
+const NO_ASK_AI = ['/', '/sign-in', '/sign-up', '/forgot-password']
 
 /** The staff portal has its own shell, and AskAI is an admin tool. */
 const isPortal = (pathname: string) =>
@@ -55,6 +56,7 @@ export default function App() {
     <>
       <Routes>
         <Route path="/" element={<HomePage />} />
+        
 
         <Route
           path="/sign-in"
@@ -69,6 +71,14 @@ export default function App() {
           element={
             <RedirectIfSignedIn>
               <SignUpPage />
+            </RedirectIfSignedIn>
+          }
+        />
+        <Route
+          path="/forgot-password"
+          element={
+            <RedirectIfSignedIn>
+              <ForgotPasswordPage />
             </RedirectIfSignedIn>
           }
         />

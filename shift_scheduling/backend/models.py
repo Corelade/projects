@@ -5,6 +5,7 @@ from pydantic import EmailStr, ConfigDict, model_validator
 from structures import ExclusionType
 from sqlalchemy import UniqueConstraint, Column, JSON, Text
 
+
 class User(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     username: str = Field(unique=True)
@@ -16,6 +17,35 @@ class User(SQLModel, table=True):
     week: list["ScheduleWeek"] = Relationship(back_populates="creator")
     weekly_hours_worked: list["StaffWeeklyHours"] = Relationship(
         back_populates="creator"
+    )
+    user_security_question_answer: "SecurityQuestionAnswer" = Relationship(
+        back_populates="user_answer"
+    )
+
+
+class SecurityQuestions(SQLModel, table=True):
+    "Security questions for when an admin/user forgets password"
+
+    id: int | None = Field(default=None, primary_key=True)
+    question: str = Field(unique=True)
+
+    security_question_answer: "SecurityQuestionAnswer" = Relationship(
+        back_populates="security_question"
+    )
+
+
+class SecurityQuestionAnswer(SQLModel, table=True):
+    "Admin/User Answer to the security questions"
+    __table_args__ = (UniqueConstraint("security_question_id", "user_id"),)
+
+    id: int | None = Field(primary_key=True, default=None)
+    security_question_id: int = Field(foreign_key="securityquestions.id")
+    user_id: int = Field(foreign_key="user.id")
+    answer: str = Field(nullable=False)
+
+    user_answer: User = Relationship(back_populates="user_security_question_answer")
+    security_question: SecurityQuestions = Relationship(
+        back_populates="security_question_answer"
     )
 
 
@@ -137,11 +167,17 @@ class AvailabilityRequest(SQLModel, table=True):
     # The admin who owns the staff member, and so reviews the request
     creator_id: int = Field(foreign_key="user.id", index=True)
 
-    day_exclusions: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
-    shift_exclusions: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    day_exclusions: list[str] = Field(
+        default_factory=list, sa_column=Column(JSON, nullable=False)
+    )
+    shift_exclusions: list[str] = Field(
+        default_factory=list, sa_column=Column(JSON, nullable=False)
+    )
     note: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
 
-    status: str = Field(default="pending", index=True)  # pending | approved | rejected | cancelled
+    status: str = Field(
+        default="pending", index=True
+    )  # pending | approved | rejected | cancelled
     admin_note: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
 
     created_at: datetime = Field(default_factory=datetime.now)
@@ -154,8 +190,12 @@ class Notification(SQLModel, table=True):
     "An in-app notification for exactly one recipient: an admin (user) or a staff member"
 
     id: int | None = Field(primary_key=True, default=None)
-    recipient_user_id: int | None = Field(default=None, foreign_key="user.id", index=True)
-    recipient_staff_id: int | None = Field(default=None, foreign_key="staff.id", index=True)
+    recipient_user_id: int | None = Field(
+        default=None, foreign_key="user.id", index=True
+    )
+    recipient_staff_id: int | None = Field(
+        default=None, foreign_key="staff.id", index=True
+    )
 
     kind: str
     message: str = Field(sa_column=Column(Text, nullable=False))
@@ -196,7 +236,9 @@ class AiChatMessage(SQLModel, table=True):
 
     # Tool calls only: what the model asked for, and whether it came back as an error
     tool_name: str | None = Field(default=None, nullable=True, index=True)
-    tool_arguments: dict | None = Field(default=None, sa_column=Column(JSON, nullable=True))
+    tool_arguments: dict | None = Field(
+        default=None, sa_column=Column(JSON, nullable=True)
+    )
     is_error: bool = Field(default=False)
 
     created_at: datetime

@@ -1,5 +1,6 @@
 import { jwtDecode } from 'jwt-decode'
 
+import type { ResetAnswerInput, ResetPasswordInput, ResetQuestion } from '@/types'
 import { baseApi } from './base-api'
 import { ENDPOINTS, METHODS } from './endpoints'
 
@@ -99,7 +100,39 @@ export const authApi = baseApi.injectEndpoints({
         body,
       }),
     }), 
+
+    /** Starts a reset: one of the user's security questions, picked by the server. */
+    getResetQuestion: build.mutation<ResetQuestion, string>({
+      query: (username) => ({
+        url: ENDPOINTS.auth.forgotPassword,
+        method: METHODS.create,
+        body: { username },
+      }),
+    }),
+
+    verifyResetAnswer: build.mutation<void, ResetAnswerInput>({
+      query: (body) => ({
+        url: ENDPOINTS.auth.verifyResetAnswer,
+        method: METHODS.create,
+        body,
+      }),
+    }),
+
+    completePasswordReset: build.mutation<void, ResetPasswordInput>({
+      query: (body) => ({
+        url: ENDPOINTS.auth.resetPassword,
+        method: METHODS.create,
+        body,
+      }),
+    }),
   }),
 })
 
-export const { useSignInMutation, useSignUpMutation, useRefreshTokenMutation } = authApi
+export const {
+  useSignInMutation,
+  useSignUpMutation,
+  useRefreshTokenMutation,
+  useGetResetQuestionMutation,
+  useVerifyResetAnswerMutation,
+  useCompletePasswordResetMutation,
+} = authApi

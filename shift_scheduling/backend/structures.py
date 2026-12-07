@@ -16,6 +16,31 @@ class ExclusionType(str, Enum):
     day = "day"
 
 
+class SecurityQuestionCreateObject(BaseModel):
+    security_question_id: int
+    answer: str
+
+class SecurityQuestionCreate(BaseModel):
+    answers: list[SecurityQuestionCreateObject]
+    
+class ForgotPasswordData(BaseModel):
+    username: str
+
+
+class ResetQuestionResponse(BaseModel):
+    "One of the user's security questions, and the token that ties the answer to it"
+    token: str
+    question: str
+
+
+class ResetAnswerData(BaseModel):
+    token: str
+    answer: str
+
+
+class ResetPasswordData(ResetAnswerData):
+    password: str
+
 class StaffCreateRequest(BaseModel):
     first_name: str
     last_name: str

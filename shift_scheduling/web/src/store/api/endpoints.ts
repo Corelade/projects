@@ -22,6 +22,10 @@ export const ENDPOINTS = {
     signIn: '/auth/login',
     signUp: '/auth/signup',
     refresh: '/auth/refresh',
+    // Forgot password: username -> security question -> new password.
+    forgotPassword: '/auth/forgot-password',
+    verifyResetAnswer: '/auth/forgot-password/verify',
+    resetPassword: '/auth/reset-password',
   },
   staff: {
     list: '/list_staff',
@@ -71,6 +75,13 @@ export const ENDPOINTS = {
   notifications: {
     list: '/notifications',
     read: '/notifications/read',
+  },
+  /** Account recovery questions for the signed-in user. */
+  security: {
+    check: '/check-security-questions',
+    list: '/security-questions',
+    // Placeholder — rename to match the submission route once it exists.
+    set: '/set-security-questions',
   },
   /** WebSocket path for AskAI. ws(s):// is derived from VITE_API_BASE_URL. */
   chat: {

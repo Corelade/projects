@@ -8,7 +8,7 @@ from fastapi import (
     WebSocketDisconnect,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from sqlmodel import Session, select
+from sqlmodel import Session, select, func
 from contextlib import asynccontextmanager
 from db import SessionDep, create_db_and_tables, engine
 from models import *
@@ -17,7 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from classes import StaffData
 from utils import *
 from structures import *
-import logging, json, datetime, os, re
+import logging, json, datetime, os, re, secrets
 from structs.auth_struct import (
     AuthResponse,
     AuthUser,
@@ -43,6 +43,8 @@ from auth.auth import (
     PortalQuery,
     PortalViewer,
     user_from_token,
+    create_reset_token,
+    user_from_reset_token,
 )
 from ai import ai_chat
 
@@ -63,6 +65,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+
 
 origins = [
     # "http://localhost:5173",
@@ -168,6 +171,81 @@ def refresh_token(viewer: PortalQuery):
     return admin_auth_response(viewer.user)
 
 
+INVALID_RESET = "This reset has expired. Start again from Forgot password."
+
+
+@app.post("/auth/forgot-password", response_model=ResetQuestionResponse)
+def forgot_password(data: ForgotPasswordData, db: SessionDep):
+    "Start a password reset: one of the user's security questions, picked at random"
+    user = get_user(data.username.strip(), db)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No account with that username",
+        )
+
+    answer = db.exec(
+        select(SecurityQuestionAnswer)
+        .where(SecurityQuestionAnswer.user_id == user.id)
+        .order_by(func.random())
+    ).first()
+    if not answer:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This account has no security questions set, so its password can't be reset",
+        )
+
+    return {
+        "token": create_reset_token(user, answer.security_question_id),
+        "question": answer.security_question.question,
+    }
+
+
+def verify_reset_answer(data: ResetAnswerData, db) -> User:
+    "The user a reset is for, once the token is valid and the answer matches"
+    reset = user_from_reset_token(data.token, db)
+    if reset is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=INVALID_RESET)
+    user, question_id = reset
+
+    stored = db.exec(
+        select(SecurityQuestionAnswer).where(
+            SecurityQuestionAnswer.user_id == user.id,
+            SecurityQuestionAnswer.security_question_id == question_id,
+        )
+    ).first()
+    # Answers are saved lowercased by /set-security-questions
+    given = data.answer.strip().lower()
+    if not stored or not secrets.compare_digest(
+        given.encode(), stored.answer.strip().lower().encode()
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="That answer doesn't match",
+        )
+    return user
+
+
+@app.post("/auth/forgot-password/verify")
+def verify_forgot_password_answer(data: ResetAnswerData, db: SessionDep):
+    "Check the security answer before asking for a new password"
+    verify_reset_answer(data, db)
+    return {"success": True}
+
+
+@app.post("/auth/reset-password")
+def reset_password(data: ResetPasswordData, db: SessionDep):
+    "Re-checks the answer rather than trusting the verify step happened"
+    user = verify_reset_answer(data, db)
+    validate_password(data.password)
+
+    user.password = get_password_hash(data.password)
+    db.add(user)
+    db.commit()
+
+    return {"success": True}
+
+
 # ---------------------------------------------------------------------------
 # Staff portal
 # ---------------------------------------------------------------------------
@@ -211,7 +289,9 @@ def portal_staff(viewer: PortalViewer, staff_id: int | None, db) -> Staff:
 
     staff = db.get(Staff, staff_id)
     if not staff or staff.deleted or staff.creator_id != viewer.user.id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Staff not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Staff not found"
+        )
 
     return staff
 
@@ -397,6 +477,65 @@ def portal_schedule(
             }
             for row in rows
         ],
+    }
+
+
+@app.get("/check-security-questions", response_model=bool)
+def has_security_questions(db: SessionDep, user: UserQuery):
+    "to check if a user has set security questions"
+    statement = select(SecurityQuestionAnswer).where(
+        SecurityQuestionAnswer.user_id == user.id
+    )
+
+    questions = db.exec(statement).first()
+
+    if not questions:
+        return False
+    return True
+
+
+@app.get("/security-questions", response_model=list[SecurityQuestions])
+def security_questions(db: SessionDep):
+    statement = select(SecurityQuestions)
+    questions = db.exec(statement).all()
+
+    return questions
+
+
+@app.post("/set-security-questions")
+def set_security_question_answer(
+    db: SessionDep, user: UserQuery, data: SecurityQuestionCreate
+):
+    "for saving answer to security question"
+
+    # check if the user has previously set answers
+    statement = select(SecurityQuestionAnswer).where(
+        SecurityQuestionAnswer.user_id == user.id
+    )
+
+    questions = db.exec(statement).first()
+    if questions:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Security questions have been set already",
+        )
+        
+    security_questions_answer = [d.model_dump() for d in data.answers]
+    
+    answer_instances = []
+    for question_answer in security_questions_answer:
+        sqa = SecurityQuestionAnswer(
+            security_question_id=question_answer['security_question_id'],
+            user_id=user.id,
+            answer=question_answer['answer'].lower()
+        )
+        answer_instances.append(sqa)
+    
+    db.add_all(answer_instances)
+    db.commit()
+    
+    return {
+        'success': True
     }
 
 
@@ -710,7 +849,9 @@ def notification_list(db, *, user_id: int | None = None, staff_id: int | None = 
         .limit(20)
     ).all()
     unread = len(
-        db.exec(select(Notification.id).where(recipient, Notification.read_at == None)).all()
+        db.exec(
+            select(Notification.id).where(recipient, Notification.read_at == None)
+        ).all()
     )
     return {
         "unread": unread,
@@ -775,7 +916,9 @@ def request_availability_change(
     shifts = list(dict.fromkeys(data.shift_exclusions))
 
     current_days, current_shifts = staff_exclusions(staff)
-    if sorted(days) == sorted(current_days) and sorted(shifts) == sorted(current_shifts):
+    if sorted(days) == sorted(current_days) and sorted(shifts) == sorted(
+        current_shifts
+    ):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="That's already your availability.",
@@ -827,7 +970,9 @@ def cancel_availability_request(id: int, db: SessionDep, viewer: PortalQuery):
     request = db.get(AvailabilityRequest, id)
 
     if not request or request.staff_id != staff.id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Request not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Request not found"
+        )
     if request.status != "pending":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -860,7 +1005,9 @@ def admin_request(id: int, db, user: User) -> AvailabilityRequest:
     request = db.get(AvailabilityRequest, id)
 
     if not request or request.creator_id != user.id or request.staff.deleted:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Request not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Request not found"
+        )
     if request.status != "pending":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -872,7 +1019,9 @@ def admin_request(id: int, db, user: User) -> AvailabilityRequest:
 
 @app.get("/availability-requests", response_model=list[AvailabilityRequestResponse])
 def list_availability_requests(
-    db: SessionDep, user: UserQuery, status_filter: str | None = Query(None, alias="status")
+    db: SessionDep,
+    user: UserQuery,
+    status_filter: str | None = Query(None, alias="status"),
 ):
     statement = (
         select(AvailabilityRequest)
@@ -913,9 +1062,9 @@ def approve_availability_request(
             else request.shift_exclusions
         )
     )
-    adjusted = sorted(days) != sorted(request.day_exclusions) or sorted(shifts) != sorted(
-        request.shift_exclusions
-    )
+    adjusted = sorted(days) != sorted(request.day_exclusions) or sorted(
+        shifts
+    ) != sorted(request.shift_exclusions)
 
     validate_availability(staff, days, shifts)
     set_staff_exclusions(db, staff, days, shifts)
@@ -1177,7 +1326,9 @@ class ChatTranscript:
                     user_id=self.user_id,
                     started_at=self.started_at,
                     ended_at=datetime.datetime.now(),
-                    message_count=sum(e["role"] in ("user", "assistant") for e in self.entries),
+                    message_count=sum(
+                        e["role"] in ("user", "assistant") for e in self.entries
+                    ),
                     tool_call_count=sum(e["role"] == "tool" for e in self.entries),
                     error_count=sum(e["is_error"] for e in self.entries),
                 )
@@ -1230,7 +1381,9 @@ async def chat_endpoint(websocket: WebSocket):
 
             trace = []
             try:
-                ai_response = await ai_chat(input_list=input_list, user=user, trace=trace)
+                ai_response = await ai_chat(
+                    input_list=input_list, user=user, trace=trace
+                )
                 transcript.add_tools(trace)
                 transcript.add("assistant", ai_response)
                 await websocket.send_json(
@@ -1252,7 +1405,9 @@ async def chat_endpoint(websocket: WebSocket):
                     }
                 )
                 trace = []
-                ai_response = await ai_chat(input_list=input_list, user=user, trace=trace)
+                ai_response = await ai_chat(
+                    input_list=input_list, user=user, trace=trace
+                )
                 transcript.add_tools(trace)
                 transcript.add("assistant", ai_response)
                 await websocket.send_json(

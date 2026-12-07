@@ -18,11 +18,13 @@ import {
   useGetWeekQuery,
   useUpdateCellMutation,
 } from '@/store/api/schedule-api'
+import { useHasSecurityQuestionsQuery } from '@/store/api/security-api'
 import { useGetStaffQuery } from '@/store/api/staff-api'
 import { pushToast, setWeek } from '@/store/slices/ui-slice'
 import type { Day, Department, Shift } from '@/types'
 import RotaGrid from './rota-grid'
 import { cellKey, departmentByStaffDay, hoursByStaff, indexCells } from './rota-model'
+import SecurityQuestionsDialog from './security-questions-dialog'
 import ShiftLegend from './shift-legend'
 import StaffPicker from './staff-picker'
 import './schedule.css'
@@ -65,6 +67,12 @@ export default function SchedulePage() {
   const [target, setTarget] = useState<CellTarget | null>(null)
   const [confirmRegenerate, setConfirmRegenerate] = useState(false)
   const [exporting, setExporting] = useState(false)
+
+  // Prompt once per visit for users who haven't set recovery questions yet.
+  const hasSecurityQuestions = useHasSecurityQuestionsQuery()
+  const [securityDismissed, setSecurityDismissed] = useState(false)
+  const showSecurityPrompt =
+    hasSecurityQuestions.data === false && !securityDismissed
 
   const cells = useMemo(() => indexCells(week.data), [week.data])
   const hours = useMemo(() => hoursByStaff(week.data), [week.data])
@@ -256,6 +264,10 @@ export default function SchedulePage() {
           onSave={saveCell}
           onClose={() => setTarget(null)}
         />
+      )}
+
+      {showSecurityPrompt && (
+        <SecurityQuestionsDialog onClose={() => setSecurityDismissed(true)} />
       )}
 
       {confirmRegenerate && (
