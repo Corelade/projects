@@ -1,6 +1,7 @@
 from PIL import Image, ImageDraw
 import sys
 
+
 class QueueFrontier:
     "Framework for Breadth First Search (FIFO)"
 
@@ -107,7 +108,7 @@ class Node:
 
 
 class Maze:
-    def __init__(self, text_file) -> None:
+    def __init__(self, text_file, frontier) -> None:
         self.walls = set()
         self.start = None
         self.goal = None
@@ -116,7 +117,7 @@ class Maze:
         self.rows = None
         self.solution = None
         self.explored = set()
-        self.frontier = StackFrontier()
+        self.frontier = StackFrontier() if frontier == "stack" else QueueFrontier()
 
         try:
             with open(text_file, "r") as file:
@@ -127,7 +128,7 @@ class Maze:
                 self.height = len(self.rows) - 1
                 self.width = max(len(line) for line in self.rows) - 1
         except FileNotFoundError:
-            raise Exception('Maze file does not exist')
+            raise Exception("Maze file does not exist")
 
         a_count = 0
         b_count = 0
@@ -146,13 +147,13 @@ class Maze:
                 elif self.rows[h_idx][w_idx] == " ":
                     pass
                 else:
-                    raise Exception("Invalid Sequence in Maze")
+                    raise Exception("Invalid Maze")
 
         if a_count != 1:
-            raise ValueError('Starting point can only be at one position')
+            raise ValueError("Starting point can only be at one position")
         if b_count != 1:
-            raise ValueError('One end point is required')
-        
+            raise ValueError("One end point is required")
+
     def solve(self):
         "Start by identifying the walls"
 
@@ -253,8 +254,11 @@ class Maze:
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        raise ValueError('Maze is required to run program')
+        raise ValueError("Maze is required to run program")
+
     maze_file = sys.argv[1]
-    m = Maze(text_file=maze_file)
+    frontier = sys.argv[2]
+
+    m = Maze(text_file=maze_file, frontier=frontier)
     solution = m.solve()
     m.draw_maze(use_solution=True, show_explored=True)

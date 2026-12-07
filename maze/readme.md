@@ -40,13 +40,13 @@ You can switch between the algorithms by updating the `self.frontier` attribute 
 Run the solver by providing the path to a maze file:
 
 ```bash
-python3 maze.py path_to_maze_file
+python3 maze.py path_to_maze_file (stack or que)
 ```
 
 For example:
 
 ```bash
-python3 maze.py maze1.txt
+python3 maze.py maze1.txt  queue
 ```
 
 ## Maze Format
