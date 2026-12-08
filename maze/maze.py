@@ -107,7 +107,7 @@ class Node:
 
 
 class Maze:
-    def __init__(self, text_file) -> None:
+    def __init__(self, text_file, frontier) -> None:
         self.walls = set()
         self.start = None
         self.goal = None
@@ -116,7 +116,7 @@ class Maze:
         self.rows = None
         self.solution = None
         self.explored = set()
-        self.frontier = StackFrontier()
+        self.frontier = QueueFrontier() if frontier == 'queue' else StackFrontier()
 
         try:
             with open(text_file, "r") as file:
@@ -254,7 +254,10 @@ class Maze:
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         raise ValueError('Maze is required to run program')
-    maze_file = sys.argv[1]
-    m = Maze(text_file=maze_file)
+    
+    maze_file = sys.argv[1].lower().strip()
+    frontier = sys.argv[2].lower().strip()
+    
+    m = Maze(text_file=maze_file, frontier=frontier)
     solution = m.solve()
     m.draw_maze(use_solution=True, show_explored=True)
