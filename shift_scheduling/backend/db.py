@@ -11,7 +11,7 @@ import os
 
 environment = os.getenv("ENVIRONMENT")
 
-if environment == 'local':
+if environment == "local":
     db_username = os.getenv("DB_USER")
     db_password = os.getenv("DB_PASSWORD")
     db_name = os.getenv("DB_NAME")
@@ -37,7 +37,7 @@ DB_URL = URL.create(
 )
 
 # DB_URL = f"mysql+mysqlconnector://{db_username}:{db_password}@localhost/{db_name}"
-engine = create_engine(DB_URL, echo=False)
+engine = create_engine(DB_URL, echo=False, pool_pre_ping=True, pool_recycle=300)
 
 Base = declarative_base()
 
